@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+output/*.md
+output/*.json
+!output/.gitkeep
+.pytest_cache/
+*.egg-info/
+.DS_Store
