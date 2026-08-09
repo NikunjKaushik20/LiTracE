@@ -1,4 +1,13 @@
-"""Orchestrates the full pipeline: direction -> research -> (paper | study) output."""
+"""Orchestrates the full pipeline: direction -> research -> (paper | study) output.
+
+`on_event`, if given, is called with a structured event dict at each stage
+boundary — this is what the API's SSE endpoint hooks into for live progress
+(see api/app.py). The CLI (main.py) doesn't pass one, so it keeps working
+via the `print()` calls exactly as before; this is additive, not a
+replacement, so nothing about the existing CLI behavior changes.
+"""
+from typing import Callable, Optional
+
 from core.concurrency import parallel_map
 from core.config import settings
 from core.schemas import PipelineRun, ResearchDirection
@@ -6,26 +15,44 @@ from core.schemas import PipelineRun, ResearchDirection
 from . import citation_formatter, confidence, consensus_shift, contradiction, editor
 from . import extraction, method_designer, report_compiler, search, writer
 
+EventFn = Optional[Callable[[dict], None]]
 
-def run_research_core(topic: str, direction: ResearchDirection) -> PipelineRun:
+
+def _emit(on_event: EventFn, stage: str, status: str, message: str, data: dict | None = None) -> None:
+    print(f"[pipeline] {message}")
+    if on_event:
+        on_event({"stage": stage, "status": status, "message": message, "data": data or {}})
+
+
+def run_research_core(topic: str, direction: ResearchDirection, on_event: EventFn = None) -> PipelineRun:
     """Stage 1, shared by both modes: retrieve, extract, score, cross-check."""
-    print(f"[pipeline] searching literature for: {direction.title}")
+    _emit(on_event, "search", "started", f"searching literature for: {direction.title}")
     papers = search.search_literature(direction)
-    print(f"[pipeline] retrieved {len(papers)} papers, extracting findings...")
+    _emit(on_event, "search", "completed", f"retrieved {len(papers)} papers", {"count": len(papers)})
 
+    _emit(on_event, "extraction", "started", "extracting findings...")
     findings, paper_notes = extraction.extract_all(papers)
-    print(f"[pipeline] extracted {len(findings)} findings, scoring confidence...")
+    _emit(on_event, "extraction", "completed", f"extracted {len(findings)} findings", {"count": len(findings)})
 
+    _emit(on_event, "confidence", "started", "scoring confidence...")
     confidence_scores = confidence.score_findings(findings)
-    print("[pipeline] checking for cross-paper contradictions...")
+    _emit(on_event, "confidence", "completed", f"scored {len(confidence_scores)} findings", {"count": len(confidence_scores)})
 
+    _emit(on_event, "contradiction", "started", "checking for cross-paper contradictions...")
     contradictions = contradiction.detect_contradictions(findings)
-    print(f"[pipeline] found {len(contradictions)} contradiction(s), checking consensus shifts...")
+    _emit(
+        on_event, "contradiction", "completed",
+        f"found {len(contradictions)} contradiction(s)", {"count": len(contradictions)},
+    )
 
+    _emit(on_event, "consensus_shift", "started", "checking consensus shifts...")
     shifts = [
         s for s in parallel_map(consensus_shift.detect_consensus_shift, confidence_scores, max_workers=6)
         if s is not None
     ]
+    shift_count = sum(1 for s in shifts if s.shift_detected)
+    _emit(on_event, "consensus_shift", "completed", f"{shift_count} consensus shift(s) detected", {"count": shift_count})
+
     bibliography = citation_formatter.build_bibliography(papers)
 
     return PipelineRun(
@@ -42,22 +69,29 @@ def run_research_core(topic: str, direction: ResearchDirection) -> PipelineRun:
     )
 
 
-def run_study_mode(topic: str, direction: ResearchDirection) -> PipelineRun:
-    run = run_research_core(topic, direction)
+def run_study_mode(topic: str, direction: ResearchDirection, on_event: EventFn = None) -> PipelineRun:
+    run = run_research_core(topic, direction, on_event)
+    _emit(on_event, "report", "started", "compiling report...")
     run.report_markdown = report_compiler.compile_report(run)
+    _emit(on_event, "report", "completed", "report ready")
     return run
 
 
-def run_paper_mode(topic: str, direction: ResearchDirection) -> PipelineRun:
-    run = run_research_core(topic, direction)
+def run_paper_mode(topic: str, direction: ResearchDirection, on_event: EventFn = None) -> PipelineRun:
+    run = run_research_core(topic, direction, on_event)
     run.mode = "paper"
 
-    print("[pipeline] designing methodology...")
+    _emit(on_event, "method_design", "started", "designing methodology...")
     method = method_designer.design_method(direction, run.findings)
-    print("[pipeline] drafting paper sections...")
+    _emit(on_event, "method_design", "completed", f"proposed: {method.approach_name}", {"approach_name": method.approach_name})
+
+    _emit(on_event, "writing", "started", "drafting paper sections...")
     sections = writer.draft_paper(topic, direction, run.papers, run.findings, run.contradictions, method, run.paper_notes)
-    print("[pipeline] running anti-hallucination / traceability check...")
+    _emit(on_event, "writing", "completed", "draft complete")
+
+    _emit(on_event, "editing", "started", "running anti-hallucination / traceability check...")
     traceability = editor.check_traceability(sections, run.findings)
+    _emit(on_event, "editing", "completed", "traceability check complete", {"flags": len(traceability.ungrounded_claims)})
 
     run.paper_sections = sections
     run.report_markdown = editor.assemble_paper(
@@ -66,6 +100,7 @@ def run_paper_mode(topic: str, direction: ResearchDirection) -> PipelineRun:
         bibliography=run.bibliography,
         traceability=traceability,
     )
+    _emit(on_event, "report", "completed", "paper ready")
     return run
 
 

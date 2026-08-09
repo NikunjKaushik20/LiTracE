@@ -1,6 +1,6 @@
 from typing import TypeVar
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 from pydantic import BaseModel
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -9,6 +9,13 @@ from .config import settings
 T = TypeVar("T", bound=BaseModel)
 
 _client: OpenAI | None = None
+
+# Some models (verified directly against the API: gpt-5.6-luna) reject any
+# temperature other than their default (1) with a 400. Rather than hardcode
+# a list of which model families do this — that list would go stale — we
+# detect it empirically on first use per model and stop sending temperature
+# for that model afterward, instead of eating a failed call every time.
+_no_custom_temperature: set[str] = set()
 
 
 def get_client() -> OpenAI:
@@ -22,6 +29,20 @@ def get_client() -> OpenAI:
     return _client
 
 
+def _call_with_temperature_fallback(fn, model: str, temperature: float, **kwargs):
+    call_kwargs = dict(model=model, **kwargs)
+    if model not in _no_custom_temperature:
+        call_kwargs["temperature"] = temperature
+    try:
+        return fn(**call_kwargs)
+    except BadRequestError as e:
+        if "temperature" in call_kwargs and "temperature" in str(e).lower():
+            _no_custom_temperature.add(model)
+            call_kwargs.pop("temperature")
+            return fn(**call_kwargs)
+        raise
+
+
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=20))
 def structured_completion(
     system: str,
@@ -32,9 +53,11 @@ def structured_completion(
 ) -> T:
     """Call the LLM and parse the response into `response_model` (Pydantic)."""
     client = get_client()
-    completion = client.beta.chat.completions.parse(
-        model=model or settings.llm_model,
-        temperature=temperature,
+    resolved_model = model or settings.llm_model
+    completion = _call_with_temperature_fallback(
+        client.beta.chat.completions.parse,
+        resolved_model,
+        temperature,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -60,13 +83,17 @@ def verify_ready() -> None:
     """Fail fast and loud (before spending minutes on a pipeline run) if the
     key is missing or invalid. Without this, a bad key surfaces as an empty
     "successful" report only after the whole run completes — that's exactly
-    what happened once already (see AscendantAgents.md/task history)."""
+    what happened once already (see AscendantAgents.md/task history).
+
+    Uses max_completion_tokens, not max_tokens — the latter is rejected
+    outright by newer models (verified against gpt-5.6-luna) and
+    max_completion_tokens is confirmed backward-compatible with gpt-4o-mini."""
     client = get_client()
     try:
         client.chat.completions.create(
             model=settings.llm_model,
             messages=[{"role": "user", "content": "hi"}],
-            max_tokens=1,
+            max_completion_tokens=5,
         )
     except Exception as e:
         raise RuntimeError(f"OpenAI API check failed — verify OPENAI_API_KEY in .env: {e}") from e
@@ -81,9 +108,11 @@ def text_completion(
 ) -> str:
     """Plain free-text completion (used for final prose assembly)."""
     client = get_client()
-    completion = client.chat.completions.create(
-        model=model or settings.llm_model,
-        temperature=temperature,
+    resolved_model = model or settings.llm_model
+    completion = _call_with_temperature_fallback(
+        client.chat.completions.create,
+        resolved_model,
+        temperature,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},
