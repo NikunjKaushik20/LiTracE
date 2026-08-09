@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from agents import direction_proposer, pipeline
 from core.llm_client import verify_ready
-from core.schemas import DirectionProposal, PipelineRun, ResearchDirection
+from core.schemas import DirectionProposalWithSpecialists, PipelineRun, ResearchDirection
 
 app = FastAPI(title="AscendantAgents API")
 
@@ -52,9 +52,10 @@ class RunRequest(BaseModel):
     mode: str  # "paper" | "study"
 
 
-@app.post("/directions", response_model=DirectionProposal)
-def propose_directions(req: TopicRequest) -> DirectionProposal:
-    return direction_proposer.propose_directions(req.topic)
+@app.post("/directions", response_model=DirectionProposalWithSpecialists)
+def propose_directions(req: TopicRequest) -> DirectionProposalWithSpecialists:
+    proposal, specialists = direction_proposer.propose_directions(req.topic)
+    return DirectionProposalWithSpecialists(directions=proposal.directions, specialists=specialists)
 
 
 @app.post("/run", response_model=PipelineRun)

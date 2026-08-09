@@ -5,6 +5,22 @@ from pydantic import BaseModel, Field
 
 
 # ---------------------------------------------------------------------------
+# Stage -1: subject-specialist personas (grounds direction proposal + search
+# in domain-appropriate framing — see agents/specialist.py)
+# ---------------------------------------------------------------------------
+
+class SpecialistPersona(BaseModel):
+    title: str = Field(description="e.g. 'PhD in Distributed Systems & Cryptographic Trust'")
+    expertise_summary: str = Field(description="2-3 sentences on what this specialist knows deeply and how they think about the topic")
+    key_terminology: list[str] = Field(description="Terms/concepts a real expert in this field would use — grounds search query generation in the right vocabulary")
+    evaluation_conventions: str = Field(description="How researchers in this specific field typically validate claims (e.g. benchmarks, statistical tests, wet-lab controls) — used later by the evaluation-design step")
+
+
+class SpecialistPanel(BaseModel):
+    specialists: list[SpecialistPersona]
+
+
+# ---------------------------------------------------------------------------
 # Stage 0: direction proposal
 # ---------------------------------------------------------------------------
 
@@ -18,6 +34,11 @@ class ResearchDirection(BaseModel):
 
 class DirectionProposal(BaseModel):
     directions: list[ResearchDirection]
+
+
+class DirectionProposalWithSpecialists(BaseModel):
+    directions: list[ResearchDirection]
+    specialists: list[SpecialistPersona]
 
 
 # ---------------------------------------------------------------------------

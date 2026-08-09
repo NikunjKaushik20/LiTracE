@@ -25,8 +25,13 @@ def main() -> None:
 
     topic = Prompt.ask("\n[bold]Enter your research topic[/bold]")
 
-    console.print("\n[dim]Scanning the literature landscape and proposing directions...[/dim]")
-    proposal = direction_proposer.propose_directions(topic)
+    console.print("\n[dim]Assembling subject specialists and scanning the literature landscape...[/dim]")
+    proposal, specialists = direction_proposer.propose_directions(topic)
+
+    if specialists:
+        console.print("\n[bold]Advised by:[/bold]")
+        for s in specialists:
+            console.print(f"  · {s.title}")
 
     for i, d in enumerate(proposal.directions, start=1):
         console.print(f"\n[bold cyan]{i}. {d.title}[/bold cyan]")
