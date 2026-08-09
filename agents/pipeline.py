@@ -13,7 +13,7 @@ def run_research_core(topic: str, direction: ResearchDirection) -> PipelineRun:
     papers = search.search_literature(direction)
     print(f"[pipeline] retrieved {len(papers)} papers, extracting findings...")
 
-    findings = extraction.extract_all(papers)
+    findings, paper_notes = extraction.extract_all(papers)
     print(f"[pipeline] extracted {len(findings)} findings, scoring confidence...")
 
     confidence_scores = confidence.score_findings(findings)
@@ -34,6 +34,7 @@ def run_research_core(topic: str, direction: ResearchDirection) -> PipelineRun:
         mode="study",
         papers=papers,
         findings=findings,
+        paper_notes=paper_notes,
         confidence_scores=confidence_scores,
         contradictions=contradictions,
         consensus_shifts=shifts,
@@ -54,7 +55,7 @@ def run_paper_mode(topic: str, direction: ResearchDirection) -> PipelineRun:
     print("[pipeline] designing methodology...")
     method = method_designer.design_method(direction, run.findings)
     print("[pipeline] drafting paper sections...")
-    sections = writer.draft_paper(topic, direction, run.papers, run.findings, run.contradictions, method)
+    sections = writer.draft_paper(topic, direction, run.papers, run.findings, run.contradictions, method, run.paper_notes)
     print("[pipeline] running anti-hallucination / traceability check...")
     traceability = editor.check_traceability(sections, run.findings)
 

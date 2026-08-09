@@ -51,6 +51,17 @@ class ExtractionResult(BaseModel):
     citations_mentioned: list[str] = Field(default_factory=list)
 
 
+class PaperNotes(BaseModel):
+    """Per-paper methodology/dataset/citations — kept separate from Finding
+    (which is atomic-claim-scoped) so the "extracts methods and citations"
+    requirement has somewhere to actually land in the output instead of
+    being computed and discarded."""
+    paper_id: str
+    methodology: Optional[str] = None
+    dataset_or_population: Optional[str] = None
+    citations_mentioned: list[str] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # Stage: confidence scoring (LCB, ported from TRACE scorer.py)
 # ---------------------------------------------------------------------------
@@ -137,6 +148,7 @@ class PipelineRun(BaseModel):
     mode: str  # "paper" | "study"
     papers: list[Paper]
     findings: list[Finding]
+    paper_notes: list[PaperNotes] = Field(default_factory=list)
     confidence_scores: list[ConfidenceScore]
     contradictions: list[Contradiction]
     consensus_shifts: list[ConsensusShift]

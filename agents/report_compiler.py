@@ -25,6 +25,19 @@ def compile_report(run: PipelineRun) -> str:
         lines.append(f"- **{finding.statement}** — *{source}*. {conf_str}")
         lines.append(f'  > "{finding.quote}"')
 
+    if run.paper_notes:
+        lines.append("\n## Methods & Data per Source")
+        for note in run.paper_notes:
+            paper = paper_by_id.get(note.paper_id)
+            source = f"{paper.title} ({paper.year})" if paper else note.paper_id
+            lines.append(f"- **{source}**")
+            if note.methodology:
+                lines.append(f"  - Method: {note.methodology}")
+            if note.dataset_or_population:
+                lines.append(f"  - Dataset/population: {note.dataset_or_population}")
+            if note.citations_mentioned:
+                lines.append(f"  - Cites: {', '.join(note.citations_mentioned)}")
+
     if run.consensus_shifts:
         shifted = [s for s in run.consensus_shifts if s.shift_detected]
         if shifted:

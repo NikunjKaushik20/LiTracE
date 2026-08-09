@@ -7,9 +7,16 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from agents import direction_proposer, pipeline
+from core.llm_client import verify_ready
 from core.schemas import DirectionProposal, PipelineRun, ResearchDirection
 
 app = FastAPI(title="AscendantAgents API")
+
+
+@app.on_event("startup")
+def _startup_check() -> None:
+    # Fail loudly at boot rather than on the first (expensive) request.
+    verify_ready()
 
 
 class TopicRequest(BaseModel):

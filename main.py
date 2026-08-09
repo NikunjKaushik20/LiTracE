@@ -9,12 +9,19 @@ from rich.panel import Panel
 from rich.prompt import IntPrompt, Prompt
 
 from agents import direction_proposer, pipeline
+from core.llm_client import verify_ready
 
 console = Console()
 
 
 def main() -> None:
     console.print(Panel.fit("AscendantAgents — AI Academic Research Assistant", style="bold cyan"))
+
+    try:
+        verify_ready()
+    except RuntimeError as e:
+        console.print(f"[bold red]Startup check failed:[/bold red] {e}")
+        return
 
     topic = Prompt.ask("\n[bold]Enter your research topic[/bold]")
 

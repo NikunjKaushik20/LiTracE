@@ -27,7 +27,12 @@ def cluster_findings(findings: list[Finding]) -> list[list[Finding]]:
     if not findings:
         return []
 
-    vectors = embed_texts([f.statement for f in findings])
+    try:
+        vectors = embed_texts([f.statement for f in findings])
+    except Exception:
+        # Embeddings API down/erroring: degrade to "no clusters found" rather than
+        # taking down the whole pipeline run over a non-essential enrichment step.
+        return [[f] for f in findings]
     vectors = [np.array(v) for v in vectors]
 
     clusters: list[list[int]] = []

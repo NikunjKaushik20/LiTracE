@@ -56,6 +56,22 @@ def embed_texts(texts: list[str], model: str = "text-embedding-3-small") -> list
     return [item.embedding for item in resp.data]
 
 
+def verify_ready() -> None:
+    """Fail fast and loud (before spending minutes on a pipeline run) if the
+    key is missing or invalid. Without this, a bad key surfaces as an empty
+    "successful" report only after the whole run completes — that's exactly
+    what happened once already (see AscendantAgents.md/task history)."""
+    client = get_client()
+    try:
+        client.chat.completions.create(
+            model=settings.llm_model,
+            messages=[{"role": "user", "content": "hi"}],
+            max_tokens=1,
+        )
+    except Exception as e:
+        raise RuntimeError(f"OpenAI API check failed — verify OPENAI_API_KEY in .env: {e}") from e
+
+
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=20))
 def text_completion(
     system: str,

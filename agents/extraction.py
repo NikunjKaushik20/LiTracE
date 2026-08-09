@@ -1,7 +1,7 @@
 """Stage 1: structured extraction of findings/methodology/citations per paper."""
 from core.concurrency import parallel_map
 from core.llm_client import structured_completion
-from core.schemas import ExtractionResult, Finding, Paper
+from core.schemas import ExtractionResult, Finding, Paper, PaperNotes
 
 
 def extract_from_paper(paper: Paper) -> ExtractionResult:
@@ -29,10 +29,21 @@ def extract_from_paper(paper: Paper) -> ExtractionResult:
     return result
 
 
-def extract_all(papers: list[Paper]) -> list[Finding]:
+def extract_all(papers: list[Paper]) -> tuple[list[Finding], list[PaperNotes]]:
     results = parallel_map(extract_from_paper, papers, max_workers=8)
     findings: list[Finding] = []
-    for result in results:
-        if result is not None:
-            findings.extend(result.findings)
-    return findings
+    paper_notes: list[PaperNotes] = []
+    for paper, result in zip(papers, results):
+        if result is None:
+            continue
+        findings.extend(result.findings)
+        if result.methodology or result.dataset_or_population or result.citations_mentioned:
+            paper_notes.append(
+                PaperNotes(
+                    paper_id=paper.paper_id,
+                    methodology=result.methodology,
+                    dataset_or_population=result.dataset_or_population,
+                    citations_mentioned=result.citations_mentioned,
+                )
+            )
+    return findings, paper_notes

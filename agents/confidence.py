@@ -55,8 +55,27 @@ def classify_stance(finding: Finding, context_sentence: str) -> CitationStance:
     return result.stance
 
 
-def score_finding(finding: Finding, source_paper_id: str, max_citations: int = 6) -> ConfidenceScore:
-    raw_citations = get_citing_contexts(source_paper_id, limit=max_citations)
+def score_finding(finding: Finding, source_paper_id: str, max_citations: int = 15) -> ConfidenceScore:
+    # max_citations must be high enough that consensus_shift.py's CUSUM has a
+    # chance to fire at all: with CUSUM_H=4.0, CUSUM_K=0.25, a contradicting
+    # citation contributes +0.65/event, so it takes ~7 net-contradicting
+    # citations in a row to cross threshold. At the old cap of 6 total
+    # citations (of ANY stance), that was mathematically impossible — verified
+    # by direct test, not just "never observed it fire." 15 doesn't guarantee
+    # a real shift gets caught (most findings won't have that many citations,
+    # let alone that many contradicting ones — which is fine, it should be a
+    # rare signal) but it stops the mechanism from being structurally dead.
+    try:
+        raw_citations = get_citing_contexts(source_paper_id, limit=max_citations)
+    except Exception:
+        # S2 unavailable/rate-limited for this lookup: this must still return a
+        # valid ConfidenceScore ("insufficient-evidence" is the honest label),
+        # not raise — an uncaught exception here silently vanishes the whole
+        # finding's confidence data from the report with zero indication why
+        # (parallel_map's outer catch swallows it without even a log line).
+        # Verified by direct test on Brainwave's copy of this module: a full
+        # 18-paper run once did exactly this.
+        raw_citations = []
     flat_contexts = raw_citations_to_contexts(source_paper_id, raw_citations)
 
     def _classify(item: tuple[str, int | None, str]) -> CitationContext:
