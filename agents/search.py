@@ -10,9 +10,10 @@ arXiv has no such shared-pool limit and is queried unconditionally as a
 resilient fallback so a saturated S2 pool doesn't zero out the whole run.
 """
 import numpy as np
+from pydantic import BaseModel, Field
 
 from core import arxiv_client, s2_client
-from core.llm_client import embed_texts
+from core.llm_client import embed_texts, structured_completion
 from core.schemas import Paper, ResearchDirection
 
 
@@ -48,6 +49,62 @@ def _rank_by_relevance(papers: list[Paper], direction: ResearchDirection, keep: 
     return [p for p, _ in scored[:keep]]
 
 
+class _RelevanceFilter(BaseModel):
+    relevant_paper_ids: list[str] = Field(
+        description="paper_ids that are meaningfully on-topic for this direction — genuinely "
+        "informative for related work, not just superficially similar vocabulary"
+    )
+
+
+def _filter_relevance(papers: list[Paper], direction: ResearchDirection) -> list[Paper]:
+    """Embedding similarity alone doesn't reliably separate genuinely on-topic
+    papers from ones that only share generic surface vocabulary ('multi-agent',
+    'reputation', 'Bayesian') with a different subject — verified empirically:
+    a reputation-in-evolutionary-game-theory paper scored HIGHER by cosine
+    similarity than several papers a domain expert would call clearly more
+    relevant. An LLM that actually reads title+abstract, the way a human
+    reviewer would before citing something, catches this; a numeric cutoff
+    doesn't. Deliberately allowed to return fewer than it was given — for a
+    niche topic, a tight short list beats a padded one with hedged prose
+    explaining why half the citations don't really fit."""
+    if not papers:
+        return papers
+
+    listing = "\n".join(f"- [{p.paper_id}] {p.title}: {(p.abstract or '')[:220]}" for p in papers)
+    try:
+        result = structured_completion(
+            system=(
+                "You are screening retrieved papers for relevance to a specific research "
+                "direction, the way a domain expert would before citing them in a Related Work "
+                "section. Keep a paper only if its actual subject matter — not just surface "
+                "vocabulary overlap — meaningfully informs this direction: a shared problem, a "
+                "directly transferable finding, or a method applied to a closely related domain. "
+                "Drop papers that only share generic terms (e.g. 'multi-agent', 'Bayesian', "
+                "'reputation') with a genuinely different subject (e.g. quantum computing, an "
+                "unrelated recommender system, an unrelated MCMC sampler) even if the paper is "
+                "well-cited or looks technically similar. Critically: a shared TECHNIQUE alone "
+                "(e.g. both use reinforcement learning, both use Bayesian inference, both study "
+                "'manipulation' in some unrelated sense) is NOT sufficient if the paper's actual "
+                "application domain is unrelated — a reinforcement-learning paper about "
+                "first-person-shooter game AI does not become relevant to a trust/reputation "
+                "direction just because both involve RL; a disinformation-in-Wikipedia paper does "
+                "not become relevant to marketplace fraud just because both involve 'manipulation'. "
+                "Ask: would a specialist in THIS direction's actual field cite this paper, or only "
+                "someone doing a generic literature-mining keyword match? It is fine to return a "
+                "short list — do not pad to reach a target count."
+            ),
+            user=f"Direction: {direction.title}\n{direction.description}\n\nCandidate papers:\n{listing}",
+            response_model=_RelevanceFilter,
+            temperature=0.0,
+        )
+    except Exception:
+        return papers  # filtering is a quality gate, not a hard dependency — degrade to unfiltered
+
+    keep_ids = set(result.relevant_paper_ids)
+    filtered = [p for p in papers if p.paper_id in keep_ids]
+    return filtered if filtered else papers  # never silently return zero papers
+
+
 def search_literature(direction: ResearchDirection, limit_per_query: int = 6, max_total: int = 20) -> list[Paper]:
     seen_titles: set[str] = set()
     papers: list[Paper] = []
@@ -80,4 +137,5 @@ def search_literature(direction: ResearchDirection, limit_per_query: int = 6, ma
             pass
 
     papers = [p for p in papers if p.abstract]  # extraction needs an abstract; drop papers without one
-    return _rank_by_relevance(papers, direction, keep=max_total)
+    ranked = _rank_by_relevance(papers, direction, keep=max_total)
+    return _filter_relevance(ranked, direction)

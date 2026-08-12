@@ -47,12 +47,20 @@ def draft_paper(
 
     return structured_completion(
         system=(
-            "You are writing an academic paper. Use only the findings, sources, methods, and "
-            "contradictions provided — do not invent citations, statistics, or results "
-            "that are not grounded in the material given. The 'related_work' section "
+            "You are writing a RESEARCH PROPOSAL, not a completed paper — no experiments "
+            "have been run and no results exist yet. Use only the findings, sources, "
+            "methods, and contradictions provided — do not invent citations, statistics, "
+            "or results that are not grounded in the material given. The 'related_work' "
+            "section describes REAL prior work and may state its findings as fact; it "
             "must accurately reflect the findings list, including any contradictions, and "
             "should note prior methodology/datasets where relevant. The 'proposed_approach' "
-            "section should present the given method as the paper's contribution. Write in "
+            "section presents the given method as what will be built and evaluated — not "
+            "as something already validated. Critically: never write as if a comparison, "
+            "evaluation, or experiment involving the proposed method has already happened. "
+            "Wrong: 'X outperforms Y', 'X is compared with Y', 'the evaluation combines...'. "
+            "Right: 'we propose to compare X with Y', 'the evaluation will test whether...'. "
+            "This pre-empirical framing applies to the abstract, proposed_approach, and "
+            "discussion sections alike — none of them may imply results exist. Write in "
             "formal academic prose, not bullet points."
         ),
         user=(

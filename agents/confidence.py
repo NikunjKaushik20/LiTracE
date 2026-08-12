@@ -73,8 +73,7 @@ def score_finding(finding: Finding, source_paper_id: str, max_citations: int = 1
         # not raise — an uncaught exception here silently vanishes the whole
         # finding's confidence data from the report with zero indication why
         # (parallel_map's outer catch swallows it without even a log line).
-        # Verified by direct test on Brainwave's copy of this module: a full
-        # 18-paper run once did exactly this.
+        # Verified by direct test: a full 18-paper run once did exactly this.
         raw_citations = []
     flat_contexts = raw_citations_to_contexts(source_paper_id, raw_citations)
 

@@ -13,7 +13,7 @@ presenter) should see the flags, not have them auto-erased.
 from pydantic import BaseModel
 
 from core.llm_client import structured_completion
-from core.schemas import BibliographyEntry, Finding, PaperSections
+from core.schemas import BibliographyEntry, EvaluationDesign, Finding, PaperSections, PreliminaryExperiment
 
 
 class _TraceabilityCheck(BaseModel):
@@ -38,14 +38,77 @@ def check_traceability(sections: PaperSections, findings: list[Finding]) -> _Tra
     )
 
 
+def _render_evaluation_section(evaluation: EvaluationDesign, section_num: int) -> list[str]:
+    """Rendered directly from structured fields, never via the LLM — an
+    ablation/baseline plan is a protocol, not a claim, and must never read
+    like a reported result."""
+    lines = [
+        f"## {section_num}. Evaluation Plan",
+        "*This section specifies the intended evaluation design. No experiments "
+        "have been executed as part of this automated run — no results are "
+        "reported here.*",
+        "",
+        "**Baselines:** " + ("; ".join(evaluation.baselines) or "(none specified)"),
+        "",
+        "**Metrics:** " + ("; ".join(evaluation.metrics) or "(none specified)"),
+        "",
+        f"**Experimental setup:** {evaluation.experimental_setup}",
+        "",
+        f"**Validation approach:** {evaluation.validation_approach}",
+        "",
+    ]
+    if evaluation.ablation_needed:
+        lines.append(f"**Ablation study (warranted):** {evaluation.ablation_rationale}")
+        lines.extend(f"- {step}" for step in evaluation.ablation_plan)
+    else:
+        lines.append(f"**Ablation study (not warranted for this method):** {evaluation.ablation_rationale}")
+    lines.append("")
+    return lines
+
+
+def _render_experiment_section(experiment: PreliminaryExperiment, section_num: int) -> list[str]:
+    """Only called when experiment.runnable — a method that can't be honestly
+    prototyped (wet-lab, hardware, field data) produces no section here at
+    all, rather than a fabricated placeholder."""
+    lines = [f"## {section_num}. Preliminary Experiment (synthetic, illustrative)"]
+    if experiment.metrics and experiment.figure_filename:
+        lines += [
+            "*This is a small, synthetic-data sanity check of the proposed method's core "
+            "mechanism against a simple baseline — genuinely executed, but NOT the full "
+            "evaluation described above, and not a validated result on real data.*",
+            "",
+            f"**Baseline:** {experiment.baseline_name or '(unspecified)'}",
+            "",
+            "**Metrics:**",
+        ]
+        lines += [f"- {k}: {v}" for k, v in experiment.metrics.items()]
+        lines += ["", f"![Preliminary experiment figure]({experiment.figure_filename})", ""]
+    else:
+        lines += [
+            "*A preliminary synthetic-data prototype was attempted but did not complete "
+            f"successfully ({experiment.error or 'unknown error'}); no results are reported here.*",
+            "",
+        ]
+    return lines
+
+
 def assemble_paper(
     title: str,
     sections: PaperSections,
     bibliography: list[BibliographyEntry],
     traceability: _TraceabilityCheck,
+    evaluation: EvaluationDesign | None = None,
+    experiment: PreliminaryExperiment | None = None,
 ) -> str:
     parts = [
-        f"# {title}",
+        f"# Research Proposal: {title}",
+        "",
+        "> **Status: pre-empirical research proposal.** No experiments have been "
+        "executed and no results are reported anywhere in this document — Section 3 "
+        "onward describe a proposed method and a planned evaluation, not validated "
+        "findings. Citations were retrieved from Semantic Scholar/arXiv APIs; their "
+        "*characterization* in Related Work is LLM-generated from abstracts and has "
+        "not been independently verified — check any citation before relying on it.",
         "",
         "## Abstract",
         sections.abstract,
@@ -59,14 +122,24 @@ def assemble_paper(
         "## 3. Proposed Approach",
         sections.proposed_approach,
         "",
-        "## 4. Discussion",
+    ]
+    next_num = 4
+    if evaluation is not None:
+        parts.extend(_render_evaluation_section(evaluation, next_num))
+        next_num += 1
+    if experiment is not None and experiment.runnable:
+        parts.extend(_render_experiment_section(experiment, next_num))
+        next_num += 1
+
+    parts.extend([
+        f"## {next_num}. Discussion",
         sections.discussion,
         "",
-        "## 5. Conclusion",
+        f"## {next_num + 1}. Conclusion",
         sections.conclusion,
         "",
         "## References",
-    ]
+    ])
     parts.extend(f"- {entry.inline_citation}" for entry in bibliography)
 
     if traceability.ungrounded_claims:

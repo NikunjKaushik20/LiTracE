@@ -13,7 +13,8 @@ from core.config import settings
 from core.schemas import PipelineRun, ResearchDirection
 
 from . import citation_formatter, confidence, consensus_shift, contradiction, editor
-from . import extraction, method_designer, report_compiler, search, writer
+from . import evaluation_design, experiment_runner, extraction, latex_export
+from . import method_designer, report_compiler, search, specialist, writer
 
 EventFn = Optional[Callable[[dict], None]]
 
@@ -22,6 +23,10 @@ def _emit(on_event: EventFn, stage: str, status: str, message: str, data: dict |
     print(f"[pipeline] {message}")
     if on_event:
         on_event({"stage": stage, "status": status, "message": message, "data": data or {}})
+
+
+def _safe_topic(topic: str) -> str:
+    return "".join(c if c.isalnum() or c in " -_" else "" for c in topic).strip().replace(" ", "_")[:60] or "output"
 
 
 def run_research_core(topic: str, direction: ResearchDirection, on_event: EventFn = None) -> PipelineRun:
@@ -85,6 +90,31 @@ def run_paper_mode(topic: str, direction: ResearchDirection, on_event: EventFn =
     method = method_designer.design_method(direction, run.findings)
     _emit(on_event, "method_design", "completed", f"proposed: {method.approach_name}", {"approach_name": method.approach_name})
 
+    _emit(on_event, "evaluation_design", "started", "designing evaluation protocol...")
+    specialists = specialist.get_specialists(topic)
+    evaluation = evaluation_design.design_evaluation(direction, method, specialists)
+    _emit(
+        on_event, "evaluation_design", "completed",
+        f"ablation study {'planned' if evaluation.ablation_needed else 'not needed for this method'}",
+        {"ablation_needed": evaluation.ablation_needed},
+    )
+    run.evaluation_design = evaluation
+
+    tex_dir = settings.output_path / f"{_safe_topic(topic)}_latex"
+
+    _emit(on_event, "experiment", "started", "checking whether a preliminary prototype can be run...")
+    experiment = experiment_runner.run_preliminary_experiment(direction, method, tex_dir)
+    run.preliminary_experiment = experiment
+    if experiment.metrics:
+        _emit(
+            on_event, "experiment", "completed",
+            "preliminary synthetic-data prototype executed", {"metrics": experiment.metrics},
+        )
+    elif experiment.runnable:
+        _emit(on_event, "experiment", "completed", f"prototype attempted but did not produce usable results: {experiment.error}")
+    else:
+        _emit(on_event, "experiment", "completed", f"no synthetic prototype attempted: {experiment.rationale}")
+
     _emit(on_event, "writing", "started", "drafting paper sections...")
     sections = writer.draft_paper(topic, direction, run.papers, run.findings, run.contradictions, method, run.paper_notes)
     _emit(on_event, "writing", "completed", "draft complete")
@@ -99,14 +129,31 @@ def run_paper_mode(topic: str, direction: ResearchDirection, on_event: EventFn =
         sections=sections,
         bibliography=run.bibliography,
         traceability=traceability,
+        evaluation=evaluation,
+        experiment=experiment,
     )
     _emit(on_event, "report", "completed", "paper ready")
+
+    _emit(on_event, "latex_export", "started", "rendering LaTeX/IEEEtran paper with figures...")
+    try:
+        tex_path, pdf_path = latex_export.export_latex(run, tex_dir)
+        run.latex_tex_path = str(tex_path)
+        run.latex_pdf_path = str(pdf_path) if pdf_path else None
+        _emit(
+            on_event, "latex_export", "completed",
+            f"LaTeX exported ({'PDF compiled' if pdf_path else 'pdflatex unavailable — .tex only'})",
+            {"tex_path": str(tex_path), "pdf_path": str(pdf_path) if pdf_path else None},
+        )
+    except Exception as e:
+        # The markdown report above is already a complete, successful run —
+        # a LaTeX/pdflatex hiccup shouldn't take that down with it.
+        _emit(on_event, "latex_export", "error", f"LaTeX export failed: {e}")
+
     return run
 
 
 def save_run(run: PipelineRun) -> str:
-    safe_topic = "".join(c if c.isalnum() or c in " -_" else "" for c in run.topic).strip().replace(" ", "_")[:60]
-    filename = f"{safe_topic or 'output'}_{run.mode}.md"
+    filename = f"{_safe_topic(run.topic)}_{run.mode}.md"
     path = settings.output_path / filename
     path.write_text(run.report_markdown or "(no output generated)", encoding="utf-8")
     return str(path)
