@@ -15,7 +15,7 @@ const MODES = [
   {
     id: "paper" as const,
     title: "Paper mode",
-    description: "A full academic paper for this direction — abstract, introduction, related work, proposed approach, discussion, conclusion.",
+    description: "A pre-empirical research proposal for this direction — related work, proposed approach, and an evaluation plan. No experiments are run; this is a proposal, not a validated result.",
   },
 ];
 

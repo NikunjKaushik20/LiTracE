@@ -12,9 +12,12 @@ const STAGE_LABELS: Record<Stage, string> = {
   contradiction: "Contradiction check",
   consensus_shift: "Consensus shift",
   method_design: "Method design",
+  evaluation_design: "Evaluation plan",
+  experiment: "Preliminary experiment",
   writing: "Drafting",
   editing: "Editing",
   report: "Report",
+  latex_export: "LaTeX / PDF export",
 };
 
 const STUDY_STAGES: Stage[] = ["search", "extraction", "confidence", "contradiction", "consensus_shift", "report"];
@@ -25,9 +28,12 @@ const PAPER_STAGES: Stage[] = [
   "contradiction",
   "consensus_shift",
   "method_design",
+  "evaluation_design",
+  "experiment",
   "writing",
   "editing",
   "report",
+  "latex_export",
 ];
 
 // Stages whose "completed" event carries a count worth surfacing as its own
