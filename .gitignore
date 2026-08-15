@@ -5,6 +5,7 @@ venv/
 .env
 output/*.md
 output/*.json
+output/*_latex/
 !output/.gitkeep
 .pytest_cache/
 *.egg-info/

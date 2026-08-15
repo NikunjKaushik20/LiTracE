@@ -83,7 +83,7 @@ def verify_ready() -> None:
     """Fail fast and loud (before spending minutes on a pipeline run) if the
     key is missing or invalid. Without this, a bad key surfaces as an empty
     "successful" report only after the whole run completes — that's exactly
-    what happened once already (see AscendantAgents.md/task history).
+    what happened once already (see LiTracE.md/task history).
 
     Uses max_completion_tokens, not max_tokens — the latter is rejected
     outright by newer models (verified against gpt-5.6-luna) and

@@ -16,17 +16,20 @@ import json
 import queue
 import threading
 import uuid
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agents import direction_proposer, pipeline
+from core.config import settings
 from core.llm_client import verify_ready
 from core.schemas import DirectionProposalWithSpecialists, PipelineRun, ResearchDirection
 
-app = FastAPI(title="AscendantAgents API")
+app = FastAPI(title="LiTracE API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -34,6 +37,35 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Serves generated LaTeX sources/PDFs/figures (output/<topic>_latex/...) so the
+# UI can link straight to a downloadable file instead of only showing paths.
+app.mount("/files", StaticFiles(directory=str(settings.output_path.resolve())), name="files")
+
+
+def _file_url(path_str: str | None) -> str | None:
+    """Converts a filesystem path under output/ (as written by pipeline.py)
+    into a URL the browser can fetch via the /files mount above."""
+    if not path_str:
+        return None
+    try:
+        rel = Path(path_str).resolve().relative_to(settings.output_path.resolve())
+    except ValueError:
+        return None
+    return f"/files/{rel.as_posix()}"
+
+
+def _finalize(run: PipelineRun) -> PipelineRun:
+    tex_url = _file_url(run.latex_tex_path)
+    run.latex_pdf_path = _file_url(run.latex_pdf_path)
+    exp = run.preliminary_experiment
+    if exp and exp.figure_filename and tex_url:
+        # The experiment writes into the same directory as paper.tex — reuse
+        # that directory to build the figure's own /files URL.
+        base_dir = tex_url.rsplit("/", 1)[0]
+        exp.figure_filename = f"{base_dir}/{exp.figure_filename}"
+    run.latex_tex_path = tex_url
+    return run
 
 
 @app.on_event("startup")
@@ -60,9 +92,12 @@ def propose_directions(req: TopicRequest) -> DirectionProposalWithSpecialists:
 
 @app.post("/run", response_model=PipelineRun)
 def run(req: RunRequest) -> PipelineRun:
-    if req.mode == "paper":
-        return pipeline.run_paper_mode(req.topic, req.direction)
-    return pipeline.run_study_mode(req.topic, req.direction)
+    result = (
+        pipeline.run_paper_mode(req.topic, req.direction)
+        if req.mode == "paper"
+        else pipeline.run_study_mode(req.topic, req.direction)
+    )
+    return _finalize(result)
 
 
 # ---------------------------------------------------------------------------
@@ -84,6 +119,7 @@ def _run_job(job_id: str, topic: str, direction: ResearchDirection, mode: str) -
             if mode == "paper"
             else pipeline.run_study_mode(topic, direction, on_event)
         )
+        run = _finalize(run)
         q.put({"type": "done", "data": run.model_dump(mode="json")})
     except Exception as e:
         q.put({"type": "error", "message": str(e)})

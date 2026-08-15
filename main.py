@@ -2,7 +2,9 @@
 
 Demo flow: enter a topic, review the proposed directions, select one, choose
 paper or study mode, watch the pipeline run, and the output is saved to
-output/ (and printed at the end for "now let's see our paper").
+output/. Paper mode produces a pre-empirical research proposal, not a
+completed paper — no experiments are run, so nothing is reported as a
+validated result.
 """
 from rich.console import Console
 from rich.panel import Panel
@@ -15,7 +17,7 @@ console = Console()
 
 
 def main() -> None:
-    console.print(Panel.fit("AscendantAgents — AI Academic Research Assistant", style="bold cyan"))
+    console.print(Panel.fit("LiTracE — AI Academic Research Assistant", style="bold cyan"))
 
     try:
         verify_ready()
@@ -46,7 +48,7 @@ def main() -> None:
     direction = proposal.directions[choice - 1]
 
     mode_choice = IntPrompt.ask(
-        "\n[bold]Mode[/bold]: [1] Write a research paper   [2] Research / study this topic (no paper)",
+        "\n[bold]Mode[/bold]: [1] Draft a research proposal   [2] Research / study this topic (no proposal)",
         choices=["1", "2"],
     )
     mode = "paper" if mode_choice == 1 else "study"
@@ -56,7 +58,12 @@ def main() -> None:
 
     path = pipeline.save_run(run)
     console.print(f"\n[bold green]Done.[/bold green] Saved to {path}\n")
-    console.rule("[bold]Now let's see our output[/bold]" if mode == "paper" else "[bold]Study report[/bold]")
+    if run.latex_tex_path:
+        latex_note = f"LaTeX (IEEEtran, double-column): {run.latex_tex_path}"
+        if run.latex_pdf_path:
+            latex_note += f" — compiled PDF: {run.latex_pdf_path}"
+        console.print(f"[dim]{latex_note}[/dim]\n")
+    console.rule("[bold]Now let's see our research proposal[/bold]" if mode == "paper" else "[bold]Study report[/bold]")
     console.print(run.report_markdown)
 
 
